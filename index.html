@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>贪吃蛇小游戏</title>
+    <style>
+        :root {
+            --bg-color: #2c3e50;
+            --panel-bg: #34495e;
+            --text-color: #fff;
+            --accent-color: #2ecc71;
+            --danger-color: #e74c3c;
+            --special-color: #f1c40f;
+        }
+
+        body {
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            min-height: 100vh; margin: 0; background-color: var(--bg-color); color: var(--text-color);
+            font-family: 'Segoe UI', system-ui, sans-serif; padding: 20px;
+            /* 移除了全局 touch-action: none 和 overflow: hidden，允许必要区域滚动 */
+        }
+
+        h1 { margin-bottom: 10px; font-size: clamp(1.5rem, 5vw, 2rem); }
+
+        #main-layout { display: flex; gap: 40px; flex-wrap: wrap; justify-content: center; align-items: flex-start; }
+
+        #game-container { 
+            position: relative; 
+            box-shadow: 0 0 20px rgba(0,0,0,0.5); 
+            border: 5px solid var(--panel-bg); 
+            border-radius: 8px; 
+            max-width: 100%;
+            touch-action: none; /* 仅在游戏区域禁止默认手势 */
+        }
+        canvas { 
+            display: block; 
+            background-color: #000; 
+            max-width: 100%;
+            height: auto; 
+        }
+
+        #ui-overlay { 
+            margin-bottom: 10px; /* 改为底部外边距，因为现在在上方 */
+            text-align: center; 
+        }
+        .score-board { font-size: clamp(1.1rem, 4vw, 1.4rem); margin-bottom: 2px; }
+        .timer-board { font-size: clamp(0.9rem, 3vw, 1.1rem); color: #ecf0f1; margin-bottom: 2px; }
+        .controls-hint { font-size: 13px; color: #bdc3c7; margin-bottom: 5px; }
+
+        /* 移动端方向键样式 */
+        #mobile-controls {
+            display: grid;
+            grid-template-columns: repeat(3, 50px);
+            grid-template-rows: repeat(3, 50px);
+            grid-template-areas: 
+                ". up ."
+                "left . right"
+                ". down .";
+            justify-content: center;
+            align-items: center;
+            margin-top: 0; /* 彻底消除与游戏框的顶部间距 */
+            padding-top: 5px;
+            margin-bottom: 10px;
+        }
+
+        .control-btn {
+            width: 75px; 
+            height: 75px;
+            background-color: rgba(52, 73, 94, 0.9);
+            border: 2px solid #455a64;
+            border-radius: 50%;
+            color: white;
+            font-size: 30px; 
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            user-select: none;
+            transition: all 0.1s;
+            -webkit-tap-highlight-color: transparent;
+            z-index: 1; /* 确保按钮在背景之上 */
+        }
+
+        .control-btn:active {
+            background-color: var(--accent-color);
+            transform: scale(0.9);
+        }
+
+        #btn-up { grid-area: up; }
+        #btn-down { grid-area: down; }
+        #btn-left { grid-area: left; }
+        #btn-right { grid-area: right; }
+
+        @media (min-width: 1024px) {
+            #mobile-controls { display: none; }
+        }
+
+        @media (max-width: 600px) {
+            #main-layout { gap: 15px; }
+            #leaderboard { min-width: 250px; }
+            .controls-hint { display: none; } /* 移动端隐藏键盘提示，节省空间 */
+            #ui-overlay { margin-top: 5px; }
+            #mobile-controls { margin-top: 5px; }
+        }
+
+        #game-over {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9); padding: 20px 40px; border-radius: 10px;
+            text-align: center; display: none; border: 2px solid var(--danger-color); z-index: 10; min-width: 200px;
+        }
+
+        #leaderboard {
+            background-color: var(--panel-bg); border-radius: 8px; box-shadow: 0 0 15px rgba(0,0,0,0.3);
+            min-width: 300px; overflow: hidden; transition: all 0.3s ease; max-height: 45px;
+        }
+        #leaderboard.expanded { 
+            max-height: 80vh; /* 移动端限制最大高度，防止撑满屏幕 */
+            padding-bottom: 20px; 
+        }
+
+        #leaderboard-header {
+            display: flex; justify-content: space-between; align-items: center; padding: 10px 20px;
+            cursor: pointer; background-color: var(--bg-color); user-select: none;
+        }
+        #leaderboard-header h2 { margin: 0; font-size: 18px; color: var(--special-color); }
+        .toggle-icon { transition: transform 0.3s; font-size: 12px; }
+        #leaderboard.expanded .toggle-icon { transform: rotate(180deg); }
+
+        #leaderboard-content { 
+            padding: 0 20px;
+            max-height: 70vh; /* 内容区域最大高度 */
+            overflow-y: auto; /* 允许垂直滚动 */
+            -webkit-overflow-scrolling: touch; /* 提升 iOS 滚动流畅度 */
+        }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { padding: 10px; text-align: center; border-bottom: 1px solid var(--bg-color); }
+        th { color: #bdc3c7; font-size: 14px; }
+        tr:nth-child(even) { background-color: rgba(44, 62, 80, 0.5); }
+        tr.new-record { background-color: rgba(46, 204, 113, 0.3); animation: highlight 2s infinite alternate; }
+
+        @keyframes highlight { from { opacity: 0.6; } to { opacity: 1; } }
+
+        button {
+            background-color: var(--accent-color); border: none; color: white; padding: 10px 20px;
+            font-size: 18px; margin: 10px 2px; cursor: pointer; border-radius: 5px; transition: 0.3s;
+        }
+        button:hover { background-color: #27ae60; }
+    </style>
+</head>
+<body>
+    <h1>贪吃蛇小游戏</h1>
+    <div id="main-layout">
+        <div id="game-area">
+            <div id="ui-overlay">
+                <div class="score-board">当前得分: <span id="score">0</span></div>
+                <div class="timer-board">游戏时间: <span id="timer">0</span>s</div>
+                <div class="controls-hint">使用箭头键或 WASD 键控制方向</div>
+            </div>
+            
+            <div id="game-container">
+                <canvas id="snakeGame" width="400" height="400"></canvas>
+                <div id="game-over">
+                    <h2 style="color: var(--danger-color);">游戏结束!</h2>
+                    <p id="final-score">得分: 0</p>
+                    <p id="final-time">时间: 0s</p>
+                    <button id="restartBtn">重新开始</button>
+                </div>
+            </div>
+
+            <div id="mobile-controls">
+                <div class="control-btn" id="btn-up">▲</div>
+                <div class="control-btn" id="btn-left">◀</div>
+                <div class="control-btn" id="btn-right">▶</div>
+                <div class="control-btn" id="btn-down">▼</div>
+            </div>
+        </div>
+        <div id="leaderboard">
+            <div id="leaderboard-header">
+                <h2>🏆 排行榜 (TOP 10)</h2>
+                <span class="toggle-icon">▼</span>
+            </div>
+            <div id="leaderboard-content">
+                <table>
+                    <thead><tr><th>排名</th><th>分数</th><th>用时</th></tr></thead>
+                    <tbody id="leaderboard-body"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const CONFIG = {
+            gridSize: 20,
+            specialDuration: 5000,
+            fps: 7, // 从 10 调低到 7，蛇的移动速度会变慢
+            colors: {
+                head: '#2ecc71', body: '#27ae60', tail: '#1e8449',
+                food: '#e74c3c', special: '#f1c40f', grid: '#111'
+            }
+        };
+
+        const DOM = {
+            canvas: document.getElementById('snakeGame'),
+            score: document.getElementById('score'),
+            timer: document.getElementById('timer'),
+            gameOver: document.getElementById('game-over'),
+            finalScore: document.getElementById('final-score'),
+            finalTime: document.getElementById('final-time'),
+            leaderboard: document.getElementById('leaderboard-body'),
+            leaderboardContainer: document.getElementById('leaderboard'),
+            restartBtn: document.getElementById('restartBtn')
+        };
+
+        const ctx = DOM.canvas.getContext('2d');
+        const tileCount = DOM.canvas.width / CONFIG.gridSize;
+
+        let state = null; // 先声明
+        let gameLoop, timerInterval;
+
+        function resetState() {
+            // 检查 state 是否存在且已初始化，避免 TDZ 错误
+            if (state && state.specialFoodTimer) {
+                clearTimeout(state.specialFoodTimer);
+            }
+            return {
+                score: 0, currentTime: 0, startTime: null,
+                dx: 0, dy: -1, nextDx: 0, nextDy: 0,
+                snake: [{x: 10, y: 10}, {x: 10, y: 11}, {x: 10, y: 12}],
+                food: {x: 5, y: 5},
+                specialFood: null,
+                specialFoodTimer: null,
+                foodsEaten: 0,
+                running: false
+            };
+        }
+
+        state = resetState(); // 再初始化
+
+        // --- Core Logic ---
+        function init() {
+            updateLeaderboard();
+            createFood();
+            startGame();
+            
+            document.addEventListener('keydown', handleInput);
+            
+            // 游戏区域点击/触摸逻辑
+            const gameContainer = document.getElementById('game-container');
+            
+            const handleAction = (clientX, clientY) => {
+                const rect = gameContainer.getBoundingClientRect();
+                // 计算相对于游戏框中心的坐标
+                const centerX = rect.left + rect.width / 2;
+                const centerY = rect.top + rect.height / 2;
+                
+                const relX = clientX - centerX;
+                const relY = clientY - centerY;
+                
+                // 识别点击的是哪个区域（上下左右）
+                if (Math.abs(relX) > Math.abs(relY)) {
+                    // 横向倾向明显
+                    applyInput(relX > 0 ? [1, 0] : [-1, 0]);
+                } else {
+                    // 纵向倾向明显
+                    applyInput(relY > 0 ? [0, 1] : [0, -1]);
+                }
+            };
+
+            // 鼠标点击支持
+            gameContainer.addEventListener('mousedown', (e) => {
+                handleAction(e.clientX, e.clientY);
+            });
+
+            // 触摸支持
+            gameContainer.addEventListener('touchstart', (e) => {
+                // 如果点击的是按钮，允许默认行为（点击）
+                if (e.target.tagName === 'BUTTON') return;
+                
+                e.preventDefault(); // 禁止滚动和缩放
+                handleAction(e.touches[0].clientX, e.touches[0].clientY);
+            }, { passive: false });
+
+            // 移动端方向按钮点击
+            document.getElementById('btn-up').onclick = () => applyInput([0, -1]);
+            document.getElementById('btn-down').onclick = () => applyInput([0, 1]);
+            document.getElementById('btn-left').onclick = () => applyInput([-1, 0]);
+            document.getElementById('btn-right').onclick = () => applyInput([1, 0]);
+
+            // 阻止游戏区域的默认滑动行为，确保操作灵敏
+            gameContainer.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+            }, { passive: false });
+
+            DOM.restartBtn.onclick = (e) => {
+                e.stopPropagation(); // 防止触发 handleAction
+                startGame();
+            };
+            
+            document.getElementById('leaderboard-header').onclick = () => DOM.leaderboardContainer.classList.toggle('expanded');
+        }
+
+        function startGame() {
+            state = resetState();
+            state.running = true;
+            state.startTime = Date.now();
+            DOM.gameOver.style.display = 'none';
+            updateUI();
+            draw(); // 初始绘制一帧
+            
+            if (gameLoop) clearInterval(gameLoop);
+            if (timerInterval) clearInterval(timerInterval);
+            gameLoop = setInterval(gameStep, 1000 / CONFIG.fps);
+            timerInterval = setInterval(() => {
+                if (state.running) {
+                    state.currentTime = Math.floor((Date.now() - state.startTime) / 1000);
+                    DOM.timer.innerText = state.currentTime;
+                }
+            }, 1000);
+        }
+
+        function gameStep() {
+            if (!state.running) return;
+            
+            if (state.nextDx !== 0 || state.nextDy !== 0) {
+                state.dx = state.nextDx; state.dy = state.nextDy;
+                state.nextDx = state.nextDy = 0;
+            }
+
+            moveSnake();
+            if (checkCollision()) return endGame();
+            
+            draw();
+        }
+
+        function moveSnake() {
+            let nX = (snakeHead().x + state.dx + tileCount) % tileCount;
+            let nY = (snakeHead().y + state.dy + tileCount) % tileCount;
+            const head = {x: nX, y: nY};
+            state.snake.unshift(head);
+
+            if (nX === state.food.x && nY === state.food.y) {
+                state.score += 10; state.foodsEaten++;
+                createFood();
+                if (state.foodsEaten % 3 === 0) createSpecialFood();
+            } else if (isEatingSpecial(head)) {
+                const ratio = Math.max(0, 1 - (Date.now() - state.specialFood.start) / CONFIG.specialDuration);
+                state.score += Math.round(100 * ratio);
+                
+                if (state.specialFoodTimer) {
+                    clearTimeout(state.specialFoodTimer);
+                    state.specialFoodTimer = null;
+                }
+                state.specialFood = null;
+                
+                for(let i=0; i<3; i++) state.snake.push({...state.snake[state.snake.length-1]});
+            } else {
+                state.snake.pop();
+            }
+            updateUI();
+        }
+
+        function checkCollision() {
+            return state.snake.slice(1).some(p => p.x === snakeHead().x && p.y === snakeHead().y);
+        }
+
+        function endGame() {
+            state.running = false;
+            clearInterval(gameLoop);
+            DOM.finalScore.innerText = `得分: ${state.score}`;
+            DOM.finalTime.innerText = `时间: ${state.currentTime}s`;
+            DOM.gameOver.style.display = 'block';
+            saveScore();
+        }
+
+        // --- Helpers ---
+        const snakeHead = () => state.snake[0];
+        const isEatingSpecial = (h) => state.specialFood && h.x >= state.specialFood.x && h.x < state.specialFood.x+2 && h.y >= state.specialFood.y && h.y < state.specialFood.y+2;
+
+        function createFood() {
+            state.food = { x: Math.floor(Math.random() * tileCount), y: Math.floor(Math.random() * tileCount) };
+            if (state.snake.some(p => p.x === state.food.x && p.y === state.food.y)) createFood();
+        }
+
+        function createSpecialFood() {
+            const x = Math.floor(Math.random() * (tileCount - 1)), y = Math.floor(Math.random() * (tileCount - 1));
+            if (state.snake.some(p => p.x >= x && p.x < x+2 && p.y >= y && p.y < y+2)) return createSpecialFood();
+            
+            // 如果已经存在特殊食物，先清除其计时器
+            if (state.specialFoodTimer) clearTimeout(state.specialFoodTimer);
+            
+            state.specialFood = { x, y, start: Date.now() };
+            state.specialFoodTimer = setTimeout(() => {
+                state.specialFood = null;
+                state.specialFoodTimer = null;
+            }, CONFIG.specialDuration);
+        }
+
+        function saveScore() {
+            let list = JSON.parse(localStorage.getItem('snake_leaderboard') || '[]');
+            list.push({ score: state.score, time: state.currentTime, date: Date.now() });
+            list.sort((a, b) => b.score - a.score || a.time - b.time);
+            localStorage.setItem('snake_leaderboard', JSON.stringify(list.slice(0, 10)));
+            updateLeaderboard(state.score, state.currentTime);
+        }
+
+        // --- Rendering ---
+        function draw() {
+            ctx.fillStyle = 'black'; ctx.fillRect(0, 0, DOM.canvas.width, DOM.canvas.height);
+            drawGrid();
+            drawFood();
+            if (state.specialFood) drawSpecialFood();
+            drawSnake();
+        }
+
+        function drawGrid() {
+            ctx.strokeStyle = CONFIG.colors.grid;
+            for(let i=0; i<DOM.canvas.width; i+=CONFIG.gridSize) {
+                ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, DOM.canvas.height); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(DOM.canvas.width, i); ctx.stroke();
+            }
+        }
+
+        function drawSnake() {
+            state.snake.forEach((p, i) => {
+                ctx.save();
+                const isHead = i === 0, isTail = i === state.snake.length - 1;
+                ctx.fillStyle = isHead ? CONFIG.colors.head : (isTail ? CONFIG.colors.tail : CONFIG.colors.body);
+                
+                const sz = CONFIG.gridSize;
+                if (isHead) {
+                    ctx.beginPath(); ctx.roundRect(p.x*sz, p.y*sz, sz-1, sz-1, 5); ctx.fill();
+                    drawEyes(p);
+                } else if (isTail) {
+                    ctx.beginPath(); ctx.roundRect(p.x*sz+4, p.y*sz+4, sz-9, sz-9, 10); ctx.fill();
+                } else {
+                    ctx.beginPath(); ctx.roundRect(p.x*sz+1, p.y*sz+1, sz-3, sz-3, 3); ctx.fill();
+                }
+                ctx.restore();
+            });
+        }
+
+        function drawEyes(p) {
+            ctx.fillStyle = 'white';
+            const sz = CONFIG.gridSize, s = 4, o = 4;
+            let eyes = state.dx === 1 ? [{x: sz-o-s, y: o}, {x: sz-o-s, y: sz-o-s}] :
+                       state.dx === -1 ? [{x: o, y: o}, {x: o, y: sz-o-s}] :
+                       state.dy === 1 ? [{x: o, y: sz-o-s}, {x: sz-o-s, y: sz-o-s}] :
+                       [{x: o, y: o}, {x: sz-o-s, y: o}];
+            eyes.forEach(e => {
+                ctx.fillRect(p.x*sz+e.x, p.y*sz+e.y, s, s);
+                ctx.fillStyle = 'black'; ctx.fillRect(p.x*sz+e.x+1, p.y*sz+e.y+1, s-2, s-2);
+                ctx.fillStyle = 'white';
+            });
+        }
+
+        function drawFood() {
+            ctx.fillStyle = CONFIG.colors.food; ctx.beginPath();
+            const r = CONFIG.gridSize/2;
+            ctx.arc(state.food.x*CONFIG.gridSize+r, state.food.y*CONFIG.gridSize+r, r-2, 0, Math.PI*2); ctx.fill();
+        }
+
+        function drawSpecialFood() {
+            const ratio = Math.max(0, 1 - (Date.now() - state.specialFood.start) / CONFIG.specialDuration);
+            const opacity = ratio * (0.5 + 0.5 * (Math.sin(Date.now()/100)+1)/2);
+            ctx.save();
+            ctx.shadowBlur = 20 * ratio; ctx.shadowColor = `rgba(241,196,15,${opacity})`;
+            ctx.fillStyle = `rgba(241,196,15,${opacity})`;
+            const sz = CONFIG.gridSize;
+            ctx.beginPath(); ctx.roundRect(state.specialFood.x*sz+2, state.specialFood.y*sz+2, sz*2-4, sz*2-4, 8); ctx.fill();
+            ctx.fillStyle = `rgba(255,255,255,${ratio})`; ctx.font = "bold 14px Arial"; ctx.textAlign = "center";
+            ctx.fillText(Math.round(100*ratio), (state.specialFood.x+1)*sz, (state.specialFood.y+1.2)*sz);
+            ctx.restore();
+        }
+
+        function updateUI() {
+            DOM.score.innerText = state.score;
+            DOM.timer.innerText = state.currentTime;
+        }
+
+        function updateLeaderboard(lastS, lastT) {
+            const list = JSON.parse(localStorage.getItem('snake_leaderboard') || '[]');
+            DOM.leaderboard.innerHTML = Array.from({length: 10}, (_, i) => {
+                const e = list[i];
+                const isNew = e && lastS !== undefined && e.score === lastS && e.time === lastT;
+                return `<tr class="${isNew ? 'new-record' : ''}"><td>${i+1}</td><td>${e ? e.score : '-'}</td><td>${e ? e.time+'s' : '-'}</td></tr>`;
+            }).join('');
+        }
+
+        function handleInput(e) {
+            const map = { ArrowUp: [0,-1], w: [0,-1], W: [0,-1], ArrowDown: [0,1], s: [0,1], S: [0,1], ArrowLeft: [-1,0], a: [-1,0], A: [-1,0], ArrowRight: [1,0], d: [1,0], D: [1,0] };
+            if (map[e.key]) applyInput(map[e.key]);
+        }
+
+        function applyInput([nx, ny]) {
+            if ((nx !== 0 && state.dx !== -nx) || (ny !== 0 && state.dy !== -ny)) {
+                state.nextDx = nx; state.nextDy = ny;
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>
